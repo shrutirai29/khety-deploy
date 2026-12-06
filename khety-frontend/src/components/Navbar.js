@@ -148,6 +148,12 @@ function Navbar() {
         ) : null}
 
         <div className="hidden items-center gap-3 md:flex">
+          <Link
+            to="/kisanvaani"
+            className="rounded-full border border-[#F59E0B] bg-[#D97706]/90 px-4 py-2 text-sm font-bold text-white transition hover:bg-[#B45309]"
+          >
+            🎙️ KisanVaani AI
+          </Link>
           <button
             type="button"
             onClick={toggleTheme}

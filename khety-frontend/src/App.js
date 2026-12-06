@@ -25,6 +25,7 @@ import Faq from "./pages/Faq";
 import Terms from "./pages/Terms";
 import Privacy from "./pages/Privacy";
 import ThankYou from "./pages/ThankYou";
+import KisanVaani from "./pages/KisanVaani";
 import NotFound from "./pages/NotFound";
 
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -67,6 +68,7 @@ function App() {
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/thank-you" element={<ThankYou />} />
+            <Route path="/kisanvaani" element={<KisanVaani />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/reset-password/:token" element={<ResetPassword />} />

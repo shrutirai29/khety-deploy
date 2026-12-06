@@ -16,6 +16,7 @@ const Prediction = require("./models/Prediction");
 const User = require("./models/User");
 const requireAuth = require("./middleware/requireAuth");
 const { createRateLimiter } = require("./middleware/rateLimit");
+const kisanvaaniRoutes = require("./routes/kisanvaani");
 
 const multer = require("multer");
 const cloudinary = require("./config/cloudinary");
@@ -927,6 +928,11 @@ app.post("/api/crop-interest/:id", requireAuth, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// =======================
+// ✅ KISANVAANI VOICE & WORKFLOW API
+// =======================
+app.use("/api/kisanvaani", kisanvaaniRoutes);
 
 // =======================
 // ✅ HEALTH
