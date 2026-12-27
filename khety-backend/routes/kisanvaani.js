@@ -6,6 +6,7 @@ const router = express.Router();
 
 // In-memory fallback store if MongoDB is disconnected during local demo
 const memoryClaims = new Map();
+const memoryEscalations = [];
 
 // Illustrative UP Mandi Reference Data (clearly flagged as simulated/illustrative)
 const UP_MANDI_DATA = {
@@ -124,13 +125,14 @@ function extractSlotsDeterministic(transcript = "") {
 
 /**
  * POST /api/kisanvaani/agent
- * Dialect-aware voice agent orchestration (Gemini optional + deterministic Indic NLP fallback).
+ * Multi-turn dialect-aware voice agent orchestration (Gemini optional + deterministic Indic NLP fallback).
  */
 router.post("/agent", async (req, res) => {
   try {
-    const { transcript = "", dialect = "bhojpuri" } = req.body || {};
+    const { transcript = "", dialect = "bhojpuri", currentSlots = {}, history = [] } = req.body || {};
     const safeDialect = DIALECT_REPLIES[dialect] ? dialect : "bhojpuri";
-    const { intent, slots } = extractSlotsDeterministic(transcript);
+    const { intent, slots: newSlots } = extractSlotsDeterministic(transcript);
+    const mergedSlots = { ...currentSlots, ...newSlots };
 
     let reply = DIALECT_REPLIES[safeDialect][intent];
     let orchestrator = "deterministic-indic-nlp";
@@ -138,9 +140,15 @@ router.post("/agent", async (req, res) => {
     // Optional live Gemini orchestration when GEMINI_API_KEY is configured
     if (process.env.GEMINI_API_KEY && transcript.trim().length > 2) {
       try {
+        const recentHistory = Array.isArray(history)
+          ? history.slice(-4).map((h) => `${h.role}: ${h.text}`).join("\n")
+          : "";
         const prompt = `You are KisanVaani, a helpful, empathetic agricultural voice assistant for Uttar Pradesh farmers.
-Dialect: ${safeDialect}. Farmer said: "${transcript}".
-Detected intent: ${intent}. Extracted slots: ${JSON.stringify(slots)}.
+Dialect: ${safeDialect}.
+Recent conversation:
+${recentHistory}
+Farmer just said: "${transcript}".
+Detected intent: ${intent}. Accumulated slots: ${JSON.stringify(mergedSlots)}.
 Reply in 1-2 short, natural sentences in ${safeDialect} (Latin script so it is easy to read and speak), never claiming unverified govt submission.`;
 
         const resp = await fetch(
@@ -164,11 +172,21 @@ Reply in 1-2 short, natural sentences in ${safeDialect} (Latin script so it is e
       }
     }
 
+    const recommendedTab =
+      intent === "crop_triage"
+        ? "triage"
+        : intent === "mandi_arbitrage"
+        ? "mandi"
+        : intent === "pmfby_claim"
+        ? "bima"
+        : "boliye";
+
     res.json({
       ok: true,
       dialect: safeDialect,
       intent,
-      slots,
+      slots: mergedSlots,
+      recommendedTab,
       reply,
       orchestrator,
       note: "Indic ASR/TTS & Gemini orchestration prototype layer",
@@ -176,6 +194,26 @@ Reply in 1-2 short, natural sentences in ${safeDialect} (Latin script so it is e
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
+});
+
+/**
+ * POST /api/kisanvaani/escalate
+ * Logs a human agricultural expert escalation for low-confidence or severe crop cases.
+ */
+router.post("/escalate", (req, res) => {
+  const { disease = "Uncertain Leaf Condition", confidence = null, district = "Barabanki", notes = "" } = req.body || {};
+  const ticketId = `KV-EXP-${Math.floor(1000 + Math.random() * 9000)}`;
+  const record = {
+    ticketId,
+    disease,
+    confidence,
+    district,
+    notes,
+    status: "Queued for Agricultural Expert Review",
+    createdAt: new Date().toISOString(),
+  };
+  memoryEscalations.push(record);
+  res.status(201).json({ ok: true, escalation: record });
 });
 
 /**

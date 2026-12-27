@@ -232,6 +232,12 @@ function Navbar() {
       {mobileMenuOpen ? (
         <div className="border-t border-white/10 bg-[#0d1f14]/95 px-4 pb-5 pt-4 backdrop-blur-xl md:hidden">
           <div className="space-y-4">
+            <Link
+              to="/kisanvaani"
+              className="block rounded-2xl border border-[#F59E0B] bg-[#D97706]/90 px-4 py-3 text-center text-sm font-bold text-white"
+            >
+              🎙️ KisanVaani AI
+            </Link>
             {!user && location.pathname === "/" ? (
               <div className="grid gap-2">
                 {sectionLinks.map(([id, label]) => (

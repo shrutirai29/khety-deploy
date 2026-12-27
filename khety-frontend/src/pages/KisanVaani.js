@@ -1,38 +1,43 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { jsPDF } from "jspdf";
 import { apiFetch } from "../lib/api";
 
 const DIALECTS = [
-  { id: "bhojpuri", label: "Bhojpuri (भोजपुरी)", greeting: "Namaste! Kahiye, ka madad kari?" },
-  { id: "awadhi", label: "Awadhi (अवधी)", greeting: "Ram-Ram! Kahiye, ka sahayata kari?" },
-  { id: "bundeli", label: "Bundeli (बुन्देली)", greeting: "Ram-Ram! Boliye, ka madad chahiye?" },
-  { id: "braj", label: "Braj (ब्रज)", greeting: "Radhe-Radhe! Boliye, ka seva karein?" },
-  { id: "hi", label: "Hindi (हिन्दी)", greeting: "Namaste! Kahiye, kya madad karein?" }
+  { id: "bhojpuri", label: "Bhojpuri (भोजपुरी)", greeting: "Namaste! Kahiye, ka madad kari?", hindiGreeting: "नमस्ते! कहिये, का मदद करी?" },
+  { id: "awadhi", label: "Awadhi (अवधी)", greeting: "Ram-Ram! Kahiye, ka sahayata kari?", hindiGreeting: "राम-राम! कहिये, का सहायता करी?" },
+  { id: "bundeli", label: "Bundeli (बुन्देली)", greeting: "Ram-Ram! Boliye, ka madad chahiye?", hindiGreeting: "राम-राम! बोलिये, का मदद चाहिए?" },
+  { id: "braj", label: "Braj (ब्रज)", greeting: "Radhe-Radhe! Boliye, ka seva karein?", hindiGreeting: "राधे-राधे! बोलिये, का सेवा करें?" },
+  { id: "hi", label: "Hindi (हिन्दी)", greeting: "Namaste! Kahiye, kya madad karein?", hindiGreeting: "नमस्ते! कहिये, क्या मदद करें?" }
 ];
 
 const SAMPLE_PROMPTS = [
-  { label: "Leaf Disease (Bhojpuri)", text: "Hamar tamatar ke patti par daag aur peela pan ba, ka rog ba?" },
-  { label: "Mandi Rate (Barabanki)", text: "Barabanki se Lucknow mandi mein 10 quintal gehu ka bhav batai" },
-  { label: "PMFBY Draft (Voice)", text: "Barabanki Khasra 412, 2 bigha gehu nuksan ba, bima claim taiyaar kara" }
+  { label: "1. Leaf Disease (Bhojpuri)", text: "Hamar tamatar ke patti par daag aur peela pan ba, ka rog ba?" },
+  { label: "2. Mandi Rate (Barabanki)", text: "Barabanki se Lucknow mandi mein 10 quintal gehu ka bhav batai" },
+  { label: "3. PMFBY Draft (Voice)", text: "Barabanki Khasra 412, 2 bigha gehu nuksan ba, bima claim taiyaar kara" }
 ];
 
 const UP_DISTRICTS = ["Barabanki", "Lucknow", "Varanasi", "Kanpur", "Gorakhpur"];
 const MANDI_CROPS = ["Wheat", "Tomato", "Potato", "Paddy"];
 
 export default function KisanVaani() {
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("boliye");
   const [dialect, setDialect] = useState("bhojpuri");
   const [listening, setListening] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentResponse, setAgentResponse] = useState(null);
+  const [accumulatedSlots, setAccumulatedSlots] = useState({});
+  const [conversation, setConversation] = useState([]);
 
-  // Crop Triage state (connects to existing Khety /api/predict)
+  // Crop Triage state
   const [leafFile, setLeafFile] = useState(null);
   const [leafPreview, setLeafPreview] = useState("");
   const [triageLoading, setTriageLoading] = useState(false);
   const [triageResult, setTriageResult] = useState(null);
   const [triageError, setTriageError] = useState("");
+  const [escalationTicket, setEscalationTicket] = useState(null);
 
   // Mandi Arbitrage state
   const [mandiDistrict, setMandiDistrict] = useState("Barabanki");
@@ -41,7 +46,7 @@ export default function KisanVaani() {
   const [mandiData, setMandiData] = useState(null);
   const [mandiLoading, setMandiLoading] = useState(false);
 
-  // PMFBY Draft Form state
+  // PMFBY Draft Form & Lookup state
   const [claimForm, setClaimForm] = useState({
     farmerName: "Ramvilas Yadav",
     district: "Barabanki",
@@ -54,6 +59,8 @@ export default function KisanVaani() {
   const [claimSubmitting, setClaimSubmitting] = useState(false);
   const [savedClaim, setSavedClaim] = useState(null);
   const [claimError, setClaimError] = useState("");
+  const [lookupId, setLookupId] = useState("");
+  const [lookupResult, setLookupResult] = useState(null);
 
   const currentDialectObj = DIALECTS.find((d) => d.id === dialect) || DIALECTS[0];
 
@@ -70,13 +77,23 @@ export default function KisanVaani() {
     const clean = (inputText || transcript).trim();
     if (!clean) return;
     setAgentLoading(true);
+    const updatedHistory = [...conversation, { role: "farmer", text: clean }];
+    setConversation(updatedHistory);
+
     try {
       const res = await apiFetch("/api/kisanvaani/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ transcript: clean, dialect })
+        body: JSON.stringify({
+          transcript: clean,
+          dialect,
+          currentSlots: accumulatedSlots,
+          history: updatedHistory
+        })
       });
       setAgentResponse(res);
+      setAccumulatedSlots(res.slots || {});
+      setConversation((prev) => [...prev, { role: "agent", text: res.reply, intent: res.intent }]);
       speakText(res.reply);
 
       if (res.slots) {
@@ -92,10 +109,7 @@ export default function KisanVaani() {
         if (res.slots.quantityQuintal) setMandiQty(res.slots.quantityQuintal);
       }
     } catch (err) {
-      setAgentResponse({
-        ok: false,
-        reply: err.message || "Could not reach KisanVaani agent."
-      });
+      setAgentResponse({ ok: false, reply: err.message || "Could not reach KisanVaani agent." });
     } finally {
       setAgentLoading(false);
     }
@@ -150,19 +164,18 @@ export default function KisanVaani() {
     setLeafPreview(URL.createObjectURL(file));
     setTriageResult(null);
     setTriageError("");
+    setEscalationTicket(null);
   };
 
   const runLiveCnnTriage = async () => {
     if (!leafFile) return;
     setTriageLoading(true);
     setTriageError("");
+    setEscalationTicket(null);
     try {
       const fd = new FormData();
       fd.append("image", leafFile);
-      const data = await apiFetch("/api/predict", {
-        method: "POST",
-        body: fd
-      });
+      const data = await apiFetch("/api/predict", { method: "POST", body: fd });
       setTriageResult(data);
       const spoken = data.uncertain
         ? "Photo saaf nahi ba ya confidence 65% se kam ba. Kripya roshni mein dobara photo lein ya krishi visheshagya se salah lein."
@@ -172,6 +185,23 @@ export default function KisanVaani() {
       setTriageError(err.message || "Please login or ensure the Khety backend & ML service are running.");
     } finally {
       setTriageLoading(false);
+    }
+  };
+
+  const handleEscalateExpert = async () => {
+    try {
+      const data = await apiFetch("/api/kisanvaani/escalate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          disease: triageResult?.disease || "Uncertain Leaf Condition",
+          confidence: triageResult?.confidence || null,
+          district: claimForm.district
+        })
+      });
+      setEscalationTicket(data.escalation);
+    } catch (_err) {
+      // Ignore
     }
   };
 
@@ -200,16 +230,28 @@ export default function KisanVaani() {
     }
   };
 
+  const handleLookupClaim = async () => {
+    if (!lookupId.trim()) return;
+    try {
+      const data = await apiFetch(`/api/kisanvaani/claims/${encodeURIComponent(lookupId.trim())}`);
+      setLookupResult(data.claim);
+    } catch (err) {
+      setLookupResult({ error: err.message });
+    }
+  };
+
   const downloadDraftPdf = () => {
     const c = savedClaim || { ...claimForm, trackingId: "KV-UP-2026-DRAFT" };
     const doc = new jsPDF();
     doc.setFillColor(27, 67, 50);
-    doc.rect(0, 0, 210, 32, "F");
+    doc.rect(0, 0, 210, 34, "F");
+    doc.setFillColor(217, 119, 6);
+    doc.rect(0, 34, 210, 3, "F");
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(18);
-    doc.text("KisanVaani — PMFBY Draft Claim Summary", 14, 15);
+    doc.text("KisanVaani — PMFBY Draft Claim Summary", 14, 16);
     doc.setFontSize(10);
-    doc.text("Voice-Assisted Preparation Draft (Not an Official Govt Submission Receipt)", 14, 24);
+    doc.text("Voice-Assisted Preparation Draft (Internal KV-UP Tracking • Not Direct Govt Submission)", 14, 26);
 
     doc.setTextColor(19, 42, 19);
     doc.setFontSize(12);
@@ -224,7 +266,7 @@ export default function KisanVaani() {
       `Farmer Verified: ${farmerVerified ? "Yes (Confirmed by Farmer)" : "Pending"}`,
       `Status: ${c.status || "Draft Prepared"}`
     ];
-    lines.forEach((line, idx) => doc.text(line, 14, 48 + idx * 11));
+    lines.forEach((line, idx) => doc.text(line, 14, 52 + idx * 11));
     doc.save(`${c.trackingId}_PMFBY_Draft.pdf`);
   };
 
@@ -236,6 +278,11 @@ export default function KisanVaani() {
     window.open(`https://wa.me/?text=${msg}`, "_blank", "noopener,noreferrer");
   };
 
+  const bestMandi = mandiData?.comparisons?.[0];
+  const localMandi =
+    mandiData?.comparisons?.find((r) => r.district.toLowerCase() === mandiDistrict.toLowerCase()) ||
+    mandiData?.comparisons?.[mandiData.comparisons.length - 1];
+
   return (
     <div className="min-h-screen bg-[#F4F9F2] px-4 py-8 text-[#132A13]">
       <div className="mx-auto max-w-6xl">
@@ -243,7 +290,7 @@ export default function KisanVaani() {
         <div className="mb-6 rounded-2xl border border-[#B7E4C7] bg-gradient-to-r from-[#1B4332] to-[#2D6A4F] p-6 text-white shadow-lg">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
-              <span className="inline-block rounded-full border border-[#F59E0B] bg-[#78350F]/60 px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#FEF3C7]">
+              <span className="inline-block rounded-full border border-[#F59E0B] bg-[#78350F]/70 px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#FEF3C7]">
                 Hack Uttar Pradesh 2026 • AI for Bharat &amp; Vernacular Tech
               </span>
               <h1 className="mt-2 text-3xl font-extrabold tracking-tight">
@@ -291,9 +338,7 @@ export default function KisanVaani() {
               }`}
             >
               <div className="text-sm font-extrabold">{title}</div>
-              <div className={`text-xs ${activeTab === id ? "text-[#D8F3DC]" : "text-[#40916C]"}`}>
-                {sub}
-              </div>
+              <div className={`text-xs ${activeTab === id ? "text-[#D8F3DC]" : "text-[#40916C]"}`}>{sub}</div>
             </button>
           ))}
         </div>
@@ -302,15 +347,16 @@ export default function KisanVaani() {
         {activeTab === "boliye" && (
           <div className="grid gap-6 md:grid-cols-2">
             <div className="flex flex-col items-center justify-center rounded-2xl border border-[#B7E4C7] bg-white p-6 text-center shadow-sm">
-              <p className="text-lg font-extrabold text-[#1B4332]">{currentDialectObj.greeting}</p>
-              <p className="mt-1 text-xs font-semibold text-[#40916C]">
-                Speak naturally in {currentDialectObj.label}
-              </p>
+              <span className="rounded-full bg-[#D8F3DC] px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#1B4332]">
+                Zero-Typing Dialect Voice Agent
+              </span>
+              <p className="mt-3 text-lg font-extrabold text-[#1B4332]">{currentDialectObj.greeting}</p>
+              <p className="text-sm font-semibold text-[#40916C]">{currentDialectObj.hindiGreeting}</p>
 
               <button
                 type="button"
                 onClick={startListening}
-                className={`my-6 flex h-36 w-36 flex-col items-center justify-center rounded-full border-4 font-extrabold text-white shadow-xl transition ${
+                className={`my-5 flex h-36 w-36 flex-col items-center justify-center rounded-full border-4 font-extrabold text-white shadow-xl transition ${
                   listening
                     ? "animate-pulse border-[#F59E0B] bg-[#D97706]"
                     : "border-[#74C69D] bg-gradient-to-br from-[#1B4332] to-[#2D6A4F] hover:scale-105"
@@ -356,77 +402,97 @@ export default function KisanVaani() {
                   ))}
                 </div>
               </div>
+
+              {/* Quick Actions matching Wireframe 1 */}
+              <div className="mt-5 grid w-full grid-cols-3 gap-2">
+                {[
+                  ["triage", "📷", "Fasal Check"],
+                  ["mandi", "🌾", "Mandi Bhav"],
+                  ["bima", "📄", "Bima Claim"]
+                ].map(([tabId, ico, lbl]) => (
+                  <button
+                    key={tabId}
+                    type="button"
+                    onClick={() => setActiveTab(tabId)}
+                    className="rounded-xl border border-[#B7E4C7] bg-[#F4F9F2] p-2.5 text-center text-xs font-bold text-[#1B4332] hover:bg-[#D8F3DC]"
+                  >
+                    <span className="block text-lg">{ico}</span>
+                    {lbl}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="flex flex-col justify-between rounded-2xl border border-[#B7E4C7] bg-white p-6 shadow-sm">
               <div>
-                <h2 className="text-lg font-extrabold text-[#1B4332]">Agent Response &amp; Tool Routing</h2>
-                <p className="text-xs text-[#40916C]">
-                  Extracts intent &amp; slots (District, Khasra, Crop) and routes to the right workflow.
-                </p>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-extrabold text-[#1B4332]">Multi-Turn Agent Conversation</h2>
+                  {conversation.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConversation([]);
+                        setAgentResponse(null);
+                        setAccumulatedSlots({});
+                      }}
+                      className="text-xs font-bold text-[#40916C] hover:underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
 
-                {agentResponse ? (
-                  <div className="mt-4 space-y-3">
-                    <div className="rounded-xl bg-[#1B4332] p-4 text-white">
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#95D5B2]">
-                        Spoken Reply ({agentResponse.dialect}) • {agentResponse.orchestrator}
-                      </div>
-                      <p className="mt-1 text-base font-medium leading-relaxed">{agentResponse.reply}</p>
-                      <button
-                        type="button"
-                        onClick={() => speakText(agentResponse.reply)}
-                        className="mt-3 rounded-lg bg-white/15 px-3 py-1 text-xs font-bold hover:bg-white/25"
+                {conversation.length > 0 ? (
+                  <div className="mt-4 max-h-72 space-y-2.5 overflow-y-auto pr-1">
+                    {conversation.map((msg, i) => (
+                      <div
+                        key={i}
+                        className={`rounded-xl p-3 text-sm ${
+                          msg.role === "farmer"
+                            ? "ml-6 border border-[#B7E4C7] bg-[#F4F9F2] text-[#132A13]"
+                            : "mr-6 bg-[#1B4332] text-white"
+                        }`}
                       >
-                        🔊 Replay Voice
-                      </button>
-                    </div>
-
-                    <div className="rounded-xl border border-[#B7E4C7] bg-[#F4F9F2] p-3 text-xs">
-                      <div>
-                        <strong>Detected Intent:</strong>{" "}
-                        <span className="rounded bg-[#D8F3DC] px-2 py-0.5 font-bold text-[#1B4332]">
-                          {agentResponse.intent}
-                        </span>
-                      </div>
-                      {agentResponse.slots && Object.keys(agentResponse.slots).length > 0 && (
-                        <div className="mt-2">
-                          <strong>Extracted Slots:</strong>{" "}
-                          <code className="text-[#1B4332]">{JSON.stringify(agentResponse.slots)}</code>
+                        <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase opacity-75">
+                          <span>{msg.role === "farmer" ? `Farmer (${dialect})` : "KisanVaani Agent"}</span>
+                          {msg.intent && <span>Intent: {msg.intent}</span>}
                         </div>
-                      )}
-                    </div>
+                        <p>{msg.text}</p>
+                        {msg.role === "agent" && (
+                          <button
+                            type="button"
+                            onClick={() => speakText(msg.text)}
+                            className="mt-2 rounded bg-white/15 px-2.5 py-0.5 text-[11px] font-bold hover:bg-white/25"
+                          >
+                            🔊 Replay Voice
+                          </button>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 ) : (
                   <div className="mt-8 rounded-xl border border-dashed border-[#B7E4C7] p-6 text-center text-sm text-[#40916C]">
-                    Tap <strong>BOLIYE</strong> or pick a sample dialect prompt to see intent detection, slot
-                    extraction, and spoken reply.
+                    Tap <strong>BOLIYE</strong> or click a sample prompt to start a multi-turn dialect conversation. Slots (District, Khasra, Crop) accumulate automatically across turns.
+                  </div>
+                )}
+
+                {Object.keys(accumulatedSlots).length > 0 && (
+                  <div className="mt-4 rounded-xl border border-[#F59E0B] bg-[#FFFBEB] p-3 text-xs">
+                    <strong className="text-[#92400E]">Extracted Workflow Slots:</strong>{" "}
+                    <code className="text-[#132A13]">{JSON.stringify(accumulatedSlots)}</code>
                   </div>
                 )}
               </div>
 
-              <div className="mt-4 flex flex-wrap gap-2">
+              {agentResponse?.recommendedTab && agentResponse.recommendedTab !== "boliye" && (
                 <button
                   type="button"
-                  onClick={() => setActiveTab("triage")}
-                  className="rounded-lg border border-[#2D6A4F] px-3 py-1.5 text-xs font-bold text-[#1B4332]"
+                  onClick={() => setActiveTab(agentResponse.recommendedTab)}
+                  className="mt-4 w-full rounded-xl bg-[#D97706] py-2.5 text-sm font-bold text-white hover:bg-[#B45309]"
                 >
-                  Open Crop Triage →
+                  Open Recommended Workflow ({agentResponse.recommendedTab.toUpperCase()}) →
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("mandi")}
-                  className="rounded-lg border border-[#D97706] px-3 py-1.5 text-xs font-bold text-[#92400E]"
-                >
-                  Open Mandi Bhav →
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("bima")}
-                  className="rounded-lg border border-[#1B4332] bg-[#1B4332] px-3 py-1.5 text-xs font-bold text-white"
-                >
-                  Open Fasal Bima →
-                </button>
-              </div>
+              )}
             </div>
           </div>
         )}
@@ -484,26 +550,53 @@ export default function KisanVaani() {
                 {triageResult ? (
                   <div className="mt-3 space-y-3">
                     <div className="text-2xl font-extrabold text-[#1B4332]">{triageResult.disease}</div>
-                    <div className="text-sm font-bold text-[#2D6A4F]">
-                      Confidence: {Math.round((triageResult.confidence || 0) * 100)}%{" "}
-                      {triageResult.uncertain && "(Below Safety Gate — Escalate to Expert)"}
+                    <div>
+                      <div className="flex justify-between text-xs font-bold text-[#2D6A4F]">
+                        <span>Confidence Score</span>
+                        <span>{Math.round((triageResult.confidence || 0) * 100)}%</span>
+                      </div>
+                      <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-[#D8F3DC]">
+                        <div
+                          className="h-full bg-[#2D6A4F]"
+                          style={{ width: `${Math.min(100, Math.round((triageResult.confidence || 0) * 100))}%` }}
+                        />
+                      </div>
+                      <span className="mt-2 inline-block rounded bg-[#D8F3DC] px-2.5 py-1 text-[11px] font-bold text-[#1B4332]">
+                        {triageResult.uncertain
+                          ? "⚠ Below Safety Gate — Please Retake Photo or Escalate"
+                          : "✓ Safety Gate Passed (≥65% Conf & ≥20% Top-2 Margin)"}
+                      </span>
                     </div>
                     {triageResult.recommendation && (
                       <div className="rounded-xl bg-[#1B4332] p-4 text-sm text-white">
                         {triageResult.recommendation}
                       </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("bima")}
-                      className="rounded-xl bg-[#D97706] px-4 py-2 text-xs font-bold text-white"
-                    >
-                      Attach to PMFBY Draft Claim →
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("bima")}
+                        className="rounded-xl bg-[#D97706] px-4 py-2 text-xs font-bold text-white"
+                      >
+                        Attach to PMFBY Claim →
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleEscalateExpert}
+                        className="rounded-xl border border-[#1B4332] bg-white px-4 py-2 text-xs font-bold text-[#1B4332]"
+                      >
+                        Escalate to Agri Expert
+                      </button>
+                    </div>
+                    {escalationTicket && (
+                      <div className="rounded-lg border border-[#F59E0B] bg-[#FFFBEB] p-2.5 text-xs font-semibold text-[#92400E]">
+                        Expert Escalation Logged: <strong>{escalationTicket.ticketId}</strong> — {escalationTicket.status}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="mt-4 text-sm text-[#40916C]">
-                    Upload a Pepper, Potato, or Tomato leaf image to run the live TensorFlow CNN model. Uncertain or severe cases escalate to agricultural experts.
+                    Upload a Pepper, Potato, or Tomato leaf image to run the live TensorFlow CNN model. Uncertain or severe cases can be escalated to agricultural experts.
                   </p>
                 )}
               </div>
@@ -563,45 +656,59 @@ export default function KisanVaani() {
             {mandiLoading ? (
               <p className="mt-6 text-sm text-[#40916C]">Calculating net realization...</p>
             ) : mandiData ? (
-              <div className="mt-5 grid gap-4 md:grid-cols-2">
-                {mandiData.comparisons.map((row, idx) => (
-                  <div
-                    key={row.mandi}
-                    className={`rounded-xl border p-4 ${
-                      idx === 0
-                        ? "border-2 border-[#D97706] bg-[#FFFBEB]"
-                        : "border-[#B7E4C7] bg-[#F4F9F2]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-base font-extrabold text-[#1B4332]">
-                        {row.mandi} ({row.distanceKm} km)
-                      </span>
-                      {idx === 0 && (
-                        <span className="rounded-full bg-[#D97706] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
-                          ★ BEST NET PROFIT
+              <>
+                <div className="mt-5 grid gap-4 md:grid-cols-2">
+                  {mandiData.comparisons.map((row, idx) => (
+                    <div
+                      key={row.mandi}
+                      className={`rounded-xl border p-4 ${
+                        idx === 0 ? "border-2 border-[#D97706] bg-[#FFFBEB]" : "border-[#B7E4C7] bg-[#F4F9F2]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-base font-extrabold text-[#1B4332]">
+                          {row.mandi} ({row.distanceKm} km)
                         </span>
-                      )}
+                        {idx === 0 && (
+                          <span className="rounded-full bg-[#D97706] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                            ★ BEST NET PROFIT
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-2 text-xs text-[#374151]">
+                        Mandi Rate: ₹{row.ratePerQuintal}/q • Transport: -₹{row.transportPerQuintal}/q
+                      </div>
+                      <div className="mt-2 flex items-baseline justify-between">
+                        <span className="text-xl font-extrabold text-[#1B4332]">Net: ₹{row.netPerQuintal}/q</span>
+                        <span className="text-xs font-bold text-[#2D6A4F]">
+                          Total ({mandiData.quantityQuintal} Qtl): ₹{row.totalNetRevenue}
+                        </span>
+                      </div>
                     </div>
-                    <div className="mt-2 text-xs text-[#374151]">
-                      Mandi Rate: ₹{row.ratePerQuintal}/q • Transport: -₹{row.transportPerQuintal}/q
+                  ))}
+                </div>
+
+                {bestMandi && localMandi && (
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F59E0B] bg-[#FEF3C7] p-4">
+                    <div className="text-sm font-bold text-[#92400E]">
+                      {mandiData.quantityQuintal} Quintal × (₹{bestMandi.netPerQuintal} − ₹{localMandi.netPerQuintal}) ={" "}
+                      <strong>+₹{mandiData.extraProfitTotal} extra net profit</strong> at {bestMandi.mandi}
                     </div>
-                    <div className="mt-2 flex items-baseline justify-between">
-                      <span className="text-xl font-extrabold text-[#1B4332]">
-                        Net: ₹{row.netPerQuintal}/q
-                      </span>
-                      <span className="text-xs font-bold text-[#2D6A4F]">
-                        Total ({mandiData.quantityQuintal} Qtl): ₹{row.totalNetRevenue}
-                      </span>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/sell")}
+                      className="rounded-xl bg-[#1B4332] px-4 py-2 text-xs font-bold text-white hover:bg-[#2D6A4F]"
+                    >
+                      🛒 List Directly on Khety Marketplace →
+                    </button>
                   </div>
-                ))}
-              </div>
+                )}
+              </>
             ) : null}
           </div>
         )}
 
-        {/* TAB 4: FASAL BIMA (PMFBY DRAFT PDF + KV-UP ID) */}
+        {/* TAB 4: FASAL BIMA (PMFBY DRAFT PDF + KV-UP ID + TRACKING) */}
         {activeTab === "bima" && (
           <div className="grid gap-6 md:grid-cols-2">
             <form onSubmit={handleSaveClaim} className="rounded-2xl border border-[#B7E4C7] bg-white p-6 shadow-sm">
@@ -668,7 +775,7 @@ export default function KisanVaani() {
 
             <div className="flex flex-col justify-between rounded-2xl border border-[#B7E4C7] bg-white p-6 shadow-sm">
               <div>
-                <h3 className="text-lg font-extrabold text-[#1B4332]">Draft Summary &amp; Export</h3>
+                <h3 className="text-lg font-extrabold text-[#1B4332]">Draft Summary, Lookup &amp; Export</h3>
                 <div className="mt-4 rounded-xl bg-[#1B4332] p-4 text-center text-white">
                   <div className="text-xs uppercase tracking-wider text-[#B7E4C7]">
                     Internal KisanVaani Tracking ID
@@ -680,9 +787,42 @@ export default function KisanVaani() {
                     {savedClaim?.status || "Verify form details to persist draft record"}
                   </div>
                 </div>
+
+                {/* Track Existing Draft ID */}
+                <div className="mt-4 rounded-xl border border-[#B7E4C7] bg-[#F4F9F2] p-3">
+                  <label className="block text-xs font-bold text-[#1B4332]">Track Existing Draft ID</label>
+                  <div className="mt-1.5 flex gap-2">
+                    <input
+                      type="text"
+                      value={lookupId}
+                      onChange={(e) => setLookupId(e.target.value)}
+                      placeholder="e.g. KV-UP-2026-992"
+                      className="w-full rounded-lg border border-[#B7E4C7] bg-white px-3 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleLookupClaim}
+                      className="rounded-lg bg-[#2D6A4F] px-3 py-1.5 text-xs font-bold text-white"
+                    >
+                      Track
+                    </button>
+                  </div>
+                  {lookupResult && (
+                    <div className="mt-2 text-xs text-[#1B4332]">
+                      {lookupResult.error ? (
+                        <span className="text-red-600">{lookupResult.error}</span>
+                      ) : (
+                        <span>
+                          <strong>{lookupResult.farmerName}</strong> ({lookupResult.district}) • {lookupResult.cropType} •{" "}
+                          {lookupResult.status}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <div className="mt-6 space-y-3">
+              <div className="mt-5 space-y-2.5">
                 <button
                   type="button"
                   onClick={downloadDraftPdf}
