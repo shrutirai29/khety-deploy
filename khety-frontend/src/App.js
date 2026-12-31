@@ -32,6 +32,27 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SITE_CONFIG from "./config";
 
+/** Scrolls to top on route pathname changes. */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  return null;
+}
+
+/** Subtle 200ms fade/slide wrapper for route transitions. */
+function AnimatedRoutes({ children }) {
+  const { pathname } = useLocation();
+  return (
+    <div key={pathname} className="khety-route-enter">
+      {children}
+    </div>
+  );
+}
+
 /** Tracks a page view on every route change (SPA navigation included). */
 function AnalyticsTracker() {
   const location = useLocation();
@@ -51,15 +72,17 @@ function App() {
   return (
     <Router>
 
-      <div className="min-h-screen bg-white text-black pt-20">
+      <div className="min-h-screen bg-transparent text-[var(--text-main)] pt-20">
 
         <Navbar />
         <VoiceNavigator />
         <CookieConsent />
+        <ScrollToTop />
         <AnalyticsTracker />
 
         <ErrorBoundary>
-          <Routes>
+          <AnimatedRoutes>
+            <Routes>
             {/* Public Routes */}
             <Route path="/" element={<Home />} />
             <Route path="/article/:id" element={<ArticlePage />} />
@@ -141,7 +164,8 @@ function App() {
 
             {/* Catch-all 404 */}
             <Route path="*" element={<NotFound />} />
-          </Routes>
+            </Routes>
+          </AnimatedRoutes>
         </ErrorBoundary>
 
         <Footer />

@@ -974,8 +974,16 @@ app.get("/api/ping", async (req, res) => {
 // ✅ START SERVER
 // =======================
 const port = process.env.PORT || 5000;
+const isProduction = process.env.NODE_ENV === "production";
 
 if (!process.env.AUTH_SECRET || process.env.AUTH_SECRET === "dev-auth-secret-change-me") {
+  if (isProduction) {
+    console.error(
+      "❌ FATAL: AUTH_SECRET is missing or using the default dev value in production. " +
+      "Set a strong random secret (e.g. openssl rand -hex 32) before starting."
+    );
+    process.exit(1);
+  }
   console.warn(
     "⚠️  AUTH_SECRET is missing or using the default dev value. " +
     "Set a strong random secret (e.g. openssl rand -hex 32) in production."
@@ -988,9 +996,8 @@ if (
   !process.env.CLOUDINARY_API_SECRET
 ) {
   console.warn(
-    "⚠️  Cloudinary is using the legacy hardcoded credentials from source. " +
-    "These are publicly visible in the repo history — rotate them in the " +
-    "Cloudinary dashboard and set CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET."
+    "⚠️  Cloudinary env vars (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) " +
+    "are not set. Image uploads via /api/upload-image will fail until configured."
   );
 }
 

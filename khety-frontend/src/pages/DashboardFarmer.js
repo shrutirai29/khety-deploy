@@ -64,6 +64,12 @@ function DashboardFarmer() {
       desc: "Check curated marketplace products without losing your farmer workflow.",
       link: "/marketplace",
       tone: "bg-[#c89243] text-[#102217]"
+    },
+    {
+      title: "KisanVaani",
+      desc: "Speak in your dialect for crop triage, simulated mandi rates, or insurance drafts.",
+      link: "/kisanvaani",
+      tone: "bg-white text-[#102217] border border-[#d9e1d7]"
     }
   ];
 

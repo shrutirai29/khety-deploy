@@ -127,33 +127,81 @@ function Navbar() {
                 {label}
               </button>
             ))}
+            <Link
+              to="/kisanvaani"
+              className={`border-b pb-1 text-sm transition ${
+                location.pathname === "/kisanvaani"
+                  ? "border-[#7fcea1] font-semibold text-white"
+                  : "border-transparent text-white/72 hover:text-white"
+              }`}
+            >
+              KisanVaani
+            </Link>
           </div>
         ) : !user && isAuthPage ? (
           <div className="hidden items-center gap-6 md:flex">
             <Link to="/" className="text-sm text-white/80 transition hover:text-white">
               Home
             </Link>
+            <Link
+              to="/kisanvaani"
+              className={`border-b pb-1 text-sm transition ${
+                location.pathname === "/kisanvaani"
+                  ? "border-[#7fcea1] font-semibold text-white"
+                  : "border-transparent text-white/80 hover:text-white"
+              }`}
+            >
+              KisanVaani
+            </Link>
             <span className="text-sm text-white/45">Secure access</span>
+          </div>
+        ) : !user ? (
+          <div className="hidden items-center gap-6 md:flex">
+            <Link to="/" className="text-sm text-white/80 transition hover:text-white">
+              Home
+            </Link>
+            <Link
+              to="/kisanvaani"
+              className={`border-b pb-1 text-sm transition ${
+                location.pathname === "/kisanvaani"
+                  ? "border-[#7fcea1] font-semibold text-white"
+                  : "border-transparent text-white/80 hover:text-white"
+              }`}
+            >
+              KisanVaani
+            </Link>
           </div>
         ) : null}
 
         {user ? (
           <div className="hidden items-center gap-6 md:flex">
             {userLinks.map(([to, label]) => (
-              <Link key={to} to={to} className="text-sm text-white/80 transition hover:text-white">
+              <Link
+                key={to}
+                to={to}
+                className={`border-b pb-1 text-sm transition ${
+                  location.pathname === to
+                    ? "border-[#7fcea1] font-semibold text-white"
+                    : "border-transparent text-white/80 hover:text-white"
+                }`}
+              >
                 {label}
               </Link>
             ))}
+            <Link
+              to="/kisanvaani"
+              className={`border-b pb-1 text-sm transition ${
+                location.pathname === "/kisanvaani"
+                  ? "border-[#7fcea1] font-semibold text-white"
+                  : "border-transparent text-white/80 hover:text-white"
+              }`}
+            >
+              KisanVaani
+            </Link>
           </div>
         ) : null}
 
         <div className="hidden items-center gap-3 md:flex">
-          <Link
-            to="/kisanvaani"
-            className="rounded-full border border-[#F59E0B] bg-[#D97706]/90 px-4 py-2 text-sm font-bold text-white transition hover:bg-[#B45309]"
-          >
-            🎙️ KisanVaani AI
-          </Link>
           <button
             type="button"
             onClick={toggleTheme}
@@ -234,9 +282,13 @@ function Navbar() {
           <div className="space-y-4">
             <Link
               to="/kisanvaani"
-              className="block rounded-2xl border border-[#F59E0B] bg-[#D97706]/90 px-4 py-3 text-center text-sm font-bold text-white"
+              className={`block rounded-2xl border px-4 py-3 text-sm transition ${
+                location.pathname === "/kisanvaani"
+                  ? "border-[#7fcea1]/60 bg-white/15 font-semibold text-white"
+                  : "border-white/10 bg-white/5 text-white/85 hover:bg-white/10"
+              }`}
             >
-              🎙️ KisanVaani AI
+              KisanVaani
             </Link>
             {!user && location.pathname === "/" ? (
               <div className="grid gap-2">

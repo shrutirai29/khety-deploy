@@ -1,12 +1,39 @@
+const crypto = require("crypto");
 const express = require("express");
 const mongoose = require("mongoose");
+const multer = require("multer");
 const Claim = require("../models/Claim");
+const Escalation = require("../models/Escalation");
+const requireAuth = require("../middleware/requireAuth");
+const { createRateLimiter } = require("../middleware/rateLimit");
 
 const router = express.Router();
+const audioUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
 
 // In-memory fallback store if MongoDB is disconnected during local demo
 const memoryClaims = new Map();
 const memoryEscalations = [];
+
+const agentLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 30,
+  keyResolver: (req) => `${req.ip}:kv-agent`,
+});
+
+const escalateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 15,
+  keyResolver: (req) => `${req.ip}:kv-escalate`,
+});
+
+const voiceLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 40,
+  keyResolver: (req) => `${req.ip}:kv-voice`,
+});
 
 // Illustrative UP Mandi Reference Data (clearly flagged as simulated/illustrative)
 const UP_MANDI_DATA = {
@@ -36,90 +63,156 @@ const UP_MANDI_DATA = {
 const DIALECT_REPLIES = {
   bhojpuri: {
     crop_triage:
-      "Chinta mat kari! Fasal ke patti ke photo upload kari — hamar AI jaanch karke sahi upay aur dawa batayi.",
-    mandi_arbitrage:
-      "Lucknow Mandi mein transport kharcha ghata ke ₹2,420/q net milat ba — Barabanki Local se ₹140/q zyada faayda!",
+      "चिंता मत करीं! फसल के पत्ति के साफ फोटो अपलोड करीं — हमनी के AI जांच करके सही उपाय अउर दवाई बताई।",
     pmfby_claim:
-      "Aapke awaaz se Khasra aur fasal details bhar dihal gail ba. Neeche check karke PMFBY draft PDF download kari.",
+      "रउआ के बोलला से खसरा अउर फसल के सगरी जानकारी भरल गइल बा। नीचे जांच करके ड्राफ्ट PDF डाउनलोड करीं।",
     general_help:
-      "Namaste! Hum KisanVaani bolat bani. Bhojpuri mein boliye — fasal rog, mandi bhav ya fasal bima mein madad kari?",
+      "प्रणाम! हम किसानवाणी बोलत बानी। भोजपुरी में बोलीं — फसल के रोग, मंडी भाव या फसल बीमा में का मदद करीं?",
   },
   awadhi: {
     crop_triage:
-      "Chinta na karau! Patti ke photo lagawau, abhi rog ke jaanch karke sahi upay batawat hai.",
-    mandi_arbitrage:
-      "Lucknow Mandi ma bhada ghataye ke ₹2,420/q milat hai — local mandi se zyada munafa ba.",
+      "चिंता न करौ! पत्ती के साफ फोटो लगावौ, अबहीं रोग के जांच करके सही उपाय बतावत अही।",
     pmfby_claim:
-      "Aapke bole se bima form ke jaankari bhar di gayi hai. Ek baar milaan karke draft PDF nikaal lehu.",
+      "तोहरे बोले से बीमा ड्राफ्ट के जानकारी भर दी गई अहइ। एक बेर जांच करके PDF निकाल लेव।",
     general_help:
-      "Ram-Ram! Hum KisanVaani hai. Fasal rog, mandi daam ya bima ke baare ma poochhau.",
+      "राम-राम! हम किसानवाणी अही। फसल रोग, मंडी भाव या बीमा के बारे मा पूछौ।",
   },
   bundeli: {
     crop_triage:
-      "Fikar na karo! Patti ko photo daalo, abhi jaanch karke sahi ilaj bataut hain.",
-    mandi_arbitrage:
-      "Lucknow Mandi mein bhada kaat ke ₹2,420/q bach raho hai — sabse zyada munafa yahin hai.",
+      "फिकर न करो! पत्ती को फोटो डारो, अबई जांच करके सही इलाज बताउत हैं।",
     pmfby_claim:
-      "Aapki boli se bima kaagaz taiyaar ho gaye hain. Jaankari jaanch ke PDF download kar lo.",
+      "तुमाई बोली से बीमा के कागज तैयार हो गए हैं। जानकारी जांच के ड्राफ्ट PDF डाउनलोड कर लो।",
     general_help:
-      "Ram-Ram! KisanVaani mein swagat hai. Fasal, mandi ya bima ke baare mein boliye.",
+      "राम-राम! किसानवाणी में स्वागत है। फसल, मंडी या बीमा के बारे में बोलो।",
   },
   braj: {
     crop_triage:
-      "Chinta na karo! Patti ki photo lagao, abhi rog pakad ke sahi upay bataye dete hain.",
-    mandi_arbitrage:
-      "Lucknow Mandi mein kiraya ghata ke ₹2,420/q net mil rahe hain — sabse badhiya munafa!",
+      "चिंता ना करो भैया! पत्ती को साफ फोटो लगाओ, अबई रोग देख के सही उपाय बताए देत हैं।",
     pmfby_claim:
-      "Aapki aawaz se bima draft taiyaar ho gaya hai. Sab jaankari check karke PDF download karo.",
+      "तुमाई आवाज से बीमा ड्राफ्ट तैयार हो गयो है। सब जानकारी जांच के PDF डाउनलोड कर लो।",
     general_help:
-      "Radhe-Radhe! Main KisanVaani hoon. Fasal jaanch, mandi bhav ya bima ke liye boliye.",
+      "राधे-राधे! मैं किसानवाणी हौं। फसल जांच, मंडी भाव या बीमा के लाने बोलो।",
   },
   hi: {
     crop_triage:
-      "Chinta na karein! Fasal ki patti ki photo upload karein — AI jaanch ke baad sahi salah milegi.",
-    mandi_arbitrage:
-      "Lucknow Mandi mein transport kharch ghatane ke baad ₹2,420/q net mil raha hai — sabse adhik munafa.",
+      "चिंता न करें! फसल की पत्ती की साफ फोटो अपलोड करें — AI जांच के बाद सही सलाह मिलेगी।",
     pmfby_claim:
-      "Aapki aawaz se PMFBY draft ki jaankari bhar di gayi hai. Kripya verify karke PDF download karein.",
+      "आपकी आवाज से फसल बीमा ड्राफ्ट की जानकारी भर दी गई है। कृपया जांच करके PDF डाउनलोड करें।",
     general_help:
-      "Namaste! Main KisanVaani hoon. Fasal rog jaanch, mandi bhav ya fasal bima ke liye boliye.",
+      "नमस्ते! मैं किसानवाणी हूँ। फसल रोग जांच, मंडी भाव या फसल बीमा के लिए बोलिए।",
   },
 };
+
+function computeMandiComparison(crop, quantity = 10, homeDistrict = "") {
+  const entries = UP_MANDI_DATA[crop];
+  if (!entries) return null;
+
+  const qty = Math.max(1, Number(quantity) || 10);
+  const rows = entries.map((m) => {
+    const netPerQuintal = m.ratePerQuintal - m.transportPerQuintal;
+    return {
+      ...m,
+      netPerQuintal,
+      totalNetRevenue: netPerQuintal * qty,
+    };
+  });
+  rows.sort((a, b) => b.netPerQuintal - a.netPerQuintal);
+
+  const bestRow = rows[0];
+  const matchedDistrictRow = homeDistrict
+    ? rows.find((r) => r.district.toLowerCase() === homeDistrict.toLowerCase()) || null
+    : null;
+  const baselineRow = matchedDistrictRow || rows[rows.length - 1];
+  const extraProfitTotal = (bestRow.netPerQuintal - baselineRow.netPerQuintal) * qty;
+
+  return {
+    crop,
+    quantityQuintal: qty,
+    homeDistrict: homeDistrict || baselineRow.district,
+    hasDistrictData: !homeDistrict || Boolean(matchedDistrictRow),
+    bestRow,
+    baselineRow,
+    extraProfitTotal,
+    rows,
+  };
+}
+
+function buildMandiReply(dialect, slots = {}) {
+  const availableCrops = Object.keys(UP_MANDI_DATA).join(", ");
+  const crop = slots.cropType;
+  const qty = Math.max(1, Number(slots.quantityQuintal) || 10);
+  const district = slots.district || "";
+
+  if (!crop) {
+    return dialect === "bhojpuri"
+      ? `मंडी भाव (simulated) जाने खातिर फसल के नाम बताईं (${availableCrops})।`
+      : `मंडी भाव (simulated) देखने के लिए फसल का नाम बताएं (${availableCrops})।`;
+  }
+
+  const comparison = computeMandiComparison(crop, qty, district);
+  if (!comparison) {
+    return dialect === "bhojpuri"
+      ? `अभी ${crop} खातिर simulated मंडी डेटा उपलब्ध नइखे। उपलब्ध फसल: ${availableCrops}।`
+      : `अभी ${crop} के लिए simulated मंडी डेटा उपलब्ध नहीं है। उपलब्ध फसलें: ${availableCrops}।`;
+  }
+
+  const { bestRow, baselineRow, extraProfitTotal, hasDistrictData } = comparison;
+  const totalBest = bestRow.netPerQuintal * qty;
+
+  if (district && !hasDistrictData) {
+    return dialect === "bhojpuri"
+      ? `${district} खातिर ${crop} के स्थानीय simulated मंडी डेटा नइखे। सबसे बढ़िया simulated यूपी विकल्प ${bestRow.mandi} बा: ₹${bestRow.netPerQuintal}/क्विंटल नेट (${qty} क्विंटल = ₹${totalBest}, simulated rates)।`
+      : `${district} के लिए ${crop} का स्थानीय simulated मंडी डेटा उपलब्ध नहीं है। सबसे बेहतर simulated यूपी विकल्प ${bestRow.mandi} है: ₹${bestRow.netPerQuintal}/क्विंटल नेट (${qty} क्विंटल = ₹${totalBest}, simulated rates)।`;
+  }
+
+  if (district && bestRow.district.toLowerCase() !== baselineRow.district.toLowerCase()) {
+    return dialect === "bhojpuri"
+      ? `${crop} (${qty} क्विंटल) खातिर ${bestRow.mandi} में भाड़ा घटा के ₹${bestRow.netPerQuintal}/क्विंटल नेट (कुल ₹${totalBest}, simulated) मिलत बा — ${baselineRow.mandi} (₹${baselineRow.netPerQuintal}/क्विंटल) से +₹${extraProfitTotal} जादे फायदा!`
+      : `${crop} (${qty} क्विंटल) के लिए ${bestRow.mandi} में ट्रांसपोर्ट घटाकर ₹${bestRow.netPerQuintal}/क्विंटल नेट (कुल ₹${totalBest}, simulated) मिल रहा है — ${baselineRow.mandi} (₹${baselineRow.netPerQuintal}/क्विंटल) से +₹${extraProfitTotal} अधिक!`;
+  }
+
+  return dialect === "bhojpuri"
+    ? `${crop} (${qty} क्विंटल) खातिर ${bestRow.mandi} में भाड़ा घटा के ₹${bestRow.netPerQuintal}/क्विंटल नेट (कुल ₹${totalBest}, simulated rates) मिलत बा।`
+    : `${crop} (${qty} क्विंटल) के लिए ${bestRow.mandi} में ट्रांसपोर्ट घटाकर ₹${bestRow.netPerQuintal}/क्विंटल नेट (कुल ₹${totalBest}, simulated rates) मिल रहा है।`;
+}
 
 function extractSlotsDeterministic(transcript = "") {
   const lower = transcript.toLowerCase();
   let intent = "general_help";
 
-  if (/(patti|leaf|peela|rog|bimari|blight|spot|fungus|keeda|dawa|scan|jaanch)/i.test(lower)) {
+  if (/(patti|leaf|peela|rog|bimari|blight|spot|fungus|keeda|dawa|scan|jaanch|पत्ती|पत्ति|पीला|रोग|बीमारी|दाग|दवा|दवाई|कीड़ा|जांच)/i.test(transcript)) {
     intent = "crop_triage";
-  } else if (/(mandi|bhav|rate|daam|price|bech|sell|munafa|quintal)/i.test(lower)) {
+  } else if (/(mandi|bhav|rate|daam|price|bech|sell|munafa|quintal|मंडी|भाव|दाम|रेट|बेच|मुनाफा|क्विंटल)/i.test(transcript)) {
     intent = "mandi_arbitrage";
-  } else if (/(bima|pmfby|claim|khasra|nuksan|bigha|form|insurance|pdf)/i.test(lower)) {
+  } else if (/(bima|pmfby|claim|khasra|nuksan|bigha|form|insurance|pdf|बीमा|खसरा|नुकसान|बीघा|फॉर्म)/i.test(transcript)) {
     intent = "pmfby_claim";
   }
 
   const slots = {};
-  const khasraMatch = transcript.match(/khasra\s*(?:no\.?|number)?\s*(\d+[a-zA-Z0-9/-]*)/i);
+  const khasraMatch = transcript.match(/(?:khasra|खसरा)\s*(?:no\.?|number|नंबर)?\s*(\d+[a-zA-Z0-9/-]*)/i);
   if (khasraMatch) slots.khasraNumber = khasraMatch[1];
 
-  const bighaMatch = transcript.match(/(\d+(?:\.\d+)?)\s*(?:bigha|hectare|acre)/i);
+  const bighaMatch = transcript.match(/(\d+(?:\.\d+)?)\s*(?:bigha|hectare|acre|बीघा|हेक्टेयर|एकड़)/i);
   if (bighaMatch) slots.areaLabel = bighaMatch[0];
 
-  const qtlMatch = transcript.match(/(\d+(?:\.\d+)?)\s*(?:quintal|qtl|q)/i);
+  const qtlMatch = transcript.match(/(\d+(?:\.\d+)?)\s*(?:quintal|qtl|q|क्विंटल)\b/i);
   if (qtlMatch) slots.quantityQuintal = Number(qtlMatch[1]);
 
-  if (/barabanki/i.test(lower)) slots.district = "Barabanki";
-  else if (/lucknow/i.test(lower)) slots.district = "Lucknow";
-  else if (/varanasi/i.test(lower)) slots.district = "Varanasi";
-  else if (/kanpur/i.test(lower)) slots.district = "Kanpur";
-  else if (/gorakhpur/i.test(lower)) slots.district = "Gorakhpur";
+  if (/barabanki|बाराबंकी/i.test(transcript)) slots.district = "Barabanki";
+  else if (/lucknow|लखनऊ/i.test(transcript)) slots.district = "Lucknow";
+  else if (/varanasi|वाराणसी|बनारस/i.test(transcript)) slots.district = "Varanasi";
+  else if (/kanpur|कानपुर/i.test(transcript)) slots.district = "Kanpur";
+  else if (/gorakhpur|गोरखपुर/i.test(transcript)) slots.district = "Gorakhpur";
+  else if (/agra|आगरा/i.test(transcript)) slots.district = "Agra";
+  else if (/meerut|मेरठ/i.test(transcript)) slots.district = "Meerut";
 
-  if (/tamatar|tomato/i.test(lower)) slots.cropType = "Tomato";
-  else if (/aalu|aloo|potato/i.test(lower)) slots.cropType = "Potato";
-  else if (/mirch|pepper/i.test(lower)) slots.cropType = "Pepper";
-  else if (/gehu|gehun|wheat/i.test(lower)) slots.cropType = "Wheat";
-  else if (/dhaan|paddy|chawal/i.test(lower)) slots.cropType = "Paddy";
+  if (/tamatar|tomato|टमाटर/i.test(transcript)) slots.cropType = "Tomato";
+  else if (/aalu|aloo|potato|आलू/i.test(transcript)) slots.cropType = "Potato";
+  else if (/mirch|pepper|मिर्च/i.test(transcript)) slots.cropType = "Pepper";
+  else if (/gehu|gehun|wheat|गेहूं|गेहूँ/i.test(transcript)) slots.cropType = "Wheat";
+  else if (/dhaan|paddy|chawal|धान|चावल/i.test(transcript)) slots.cropType = "Paddy";
 
+  void lower;
   return { intent, slots };
 }
 
@@ -127,19 +220,28 @@ function extractSlotsDeterministic(transcript = "") {
  * POST /api/kisanvaani/agent
  * Multi-turn dialect-aware voice agent orchestration (Gemini optional + deterministic Indic NLP fallback).
  */
-router.post("/agent", async (req, res) => {
+router.post("/agent", agentLimiter, async (req, res) => {
   try {
     const { transcript = "", dialect = "bhojpuri", currentSlots = {}, history = [] } = req.body || {};
     const safeDialect = DIALECT_REPLIES[dialect] ? dialect : "bhojpuri";
     const { intent, slots: newSlots } = extractSlotsDeterministic(transcript);
     const mergedSlots = { ...currentSlots, ...newSlots };
 
-    let reply = DIALECT_REPLIES[safeDialect][intent];
+    let reply =
+      intent === "mandi_arbitrage"
+        ? buildMandiReply(safeDialect, mergedSlots)
+        : DIALECT_REPLIES[safeDialect][intent];
     let orchestrator = "deterministic-indic-nlp";
+
+    const mandiContext =
+      intent === "mandi_arbitrage"
+        ? `Simulated mandi calculation: ${buildMandiReply(safeDialect, mergedSlots)}`
+        : "";
 
     // Optional live Gemini orchestration when GEMINI_API_KEY is configured
     if (process.env.GEMINI_API_KEY && transcript.trim().length > 2) {
       try {
+        const geminiModel = process.env.GEMINI_MODEL || "gemini-flash-latest";
         const recentHistory = Array.isArray(history)
           ? history.slice(-4).map((h) => `${h.role}: ${h.text}`).join("\n")
           : "";
@@ -149,10 +251,11 @@ Recent conversation:
 ${recentHistory}
 Farmer just said: "${transcript}".
 Detected intent: ${intent}. Accumulated slots: ${JSON.stringify(mergedSlots)}.
-Reply in 1-2 short, natural sentences in ${safeDialect} (Latin script so it is easy to read and speak), never claiming unverified govt submission.`;
+${mandiContext ? `${mandiContext}\nAlways label mandi rates as simulated and never invent numbers outside the provided calculation.` : ""}
+Reply in 1-2 short, natural sentences in authentic ${safeDialect} using Devanagari script (not Romanized Hinglish), never claiming unverified govt submission.`;
 
         const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${process.env.GEMINI_API_KEY}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -164,7 +267,7 @@ Reply in 1-2 short, natural sentences in ${safeDialect} (Latin script so it is e
           const aiText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
           if (aiText) {
             reply = aiText;
-            orchestrator = "gemini-2.5-flash";
+            orchestrator = geminiModel;
           }
         }
       } catch (_geminiErr) {
@@ -200,20 +303,30 @@ Reply in 1-2 short, natural sentences in ${safeDialect} (Latin script so it is e
  * POST /api/kisanvaani/escalate
  * Logs a human agricultural expert escalation for low-confidence or severe crop cases.
  */
-router.post("/escalate", (req, res) => {
-  const { disease = "Uncertain Leaf Condition", confidence = null, district = "Barabanki", notes = "" } = req.body || {};
-  const ticketId = `KV-EXP-${Math.floor(1000 + Math.random() * 9000)}`;
-  const record = {
-    ticketId,
-    disease,
-    confidence,
-    district,
-    notes,
-    status: "Queued for Agricultural Expert Review",
-    createdAt: new Date().toISOString(),
-  };
-  memoryEscalations.push(record);
-  res.status(201).json({ ok: true, escalation: record });
+router.post("/escalate", escalateLimiter, async (req, res) => {
+  try {
+    const { disease = "Uncertain Leaf Condition", confidence = null, district = "Barabanki", notes = "" } = req.body || {};
+    const ticketId = `KV-EXP-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const payload = {
+      ticketId,
+      disease: String(disease || "Uncertain Leaf Condition").trim(),
+      confidence: confidence !== null && confidence !== undefined ? Number(confidence) : null,
+      district: String(district || "Barabanki").trim(),
+      notes: String(notes || "").trim(),
+      status: "Queued for Agricultural Expert Review",
+    };
+
+    if (mongoose.connection.readyState === 1) {
+      const doc = await Escalation.create(payload);
+      return res.status(201).json({ ok: true, escalation: doc, persistence: "mongodb" });
+    }
+
+    const fallback = { ...payload, createdAt: new Date().toISOString() };
+    memoryEscalations.push(fallback);
+    return res.status(201).json({ ok: true, escalation: fallback, persistence: "memory" });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
 });
 
 /**
@@ -221,35 +334,35 @@ router.post("/escalate", (req, res) => {
  * Transport-adjusted UP mandi arbitrage comparison (illustrative simulated reference rates).
  */
 router.get("/mandi", (req, res) => {
-  const crop = UP_MANDI_DATA[req.query.crop] ? req.query.crop : "Wheat";
+  const requestedCrop = req.query.crop ? String(req.query.crop).trim() : "Wheat";
   const quantity = Math.max(1, Number(req.query.quantity) || 10);
   const homeDistrict = (req.query.district || "Barabanki").trim();
 
-  const rows = UP_MANDI_DATA[crop].map((m) => {
-    const netPerQuintal = m.ratePerQuintal - m.transportPerQuintal;
-    return {
-      ...m,
-      netPerQuintal,
-      totalNetRevenue: netPerQuintal * quantity,
-    };
-  });
-
-  rows.sort((a, b) => b.netPerQuintal - a.netPerQuintal);
-  const localRow =
-    rows.find((r) => r.district.toLowerCase() === homeDistrict.toLowerCase()) || rows[rows.length - 1];
-  const bestRow = rows[0];
-  const extraProfitTotal = (bestRow.netPerQuintal - localRow.netPerQuintal) * quantity;
+  const comparison = computeMandiComparison(requestedCrop, quantity, homeDistrict);
+  if (!comparison) {
+    return res.json({
+      ok: true,
+      crop: requestedCrop,
+      quantityQuintal: quantity,
+      homeDistrict,
+      isSimulated: true,
+      disclaimer: "Illustrative simulated UP mandi rates for transport-adjusted arbitrage demonstration.",
+      message: `No simulated mandi data available for "${requestedCrop}". Available crops: ${Object.keys(UP_MANDI_DATA).join(", ")}.`,
+      comparisons: [],
+    });
+  }
 
   res.json({
     ok: true,
-    crop,
-    quantityQuintal: quantity,
-    homeDistrict,
+    crop: comparison.crop,
+    quantityQuintal: comparison.quantityQuintal,
+    homeDistrict: comparison.homeDistrict,
+    hasDistrictData: comparison.hasDistrictData,
     isSimulated: true,
     disclaimer: "Illustrative simulated UP mandi rates for transport-adjusted arbitrage demonstration.",
-    bestMandi: bestRow.mandi,
-    extraProfitTotal,
-    comparisons: rows,
+    bestMandi: comparison.bestRow.mandi,
+    extraProfitTotal: comparison.extraProfitTotal,
+    comparisons: comparison.rows,
   });
 });
 
@@ -257,7 +370,7 @@ router.get("/mandi", (req, res) => {
  * POST /api/kisanvaani/claims
  * Saves a farmer-verified PMFBY draft claim and issues an internal KV-UP tracking ID.
  */
-router.post("/claims", async (req, res) => {
+router.post("/claims", requireAuth, async (req, res) => {
   try {
     const {
       farmerName,
@@ -285,9 +398,10 @@ router.post("/claims", async (req, res) => {
       });
     }
 
-    const suffix = String(Math.floor(100 + Math.random() * 900));
+    const suffix = crypto.randomBytes(4).toString("hex").toUpperCase();
     const trackingId = `KV-UP-2026-${suffix}`;
     const payload = {
+      userId: req.auth.sub,
       trackingId,
       farmerName: String(farmerName).trim(),
       district: String(district).trim(),
@@ -297,7 +411,7 @@ router.post("/claims", async (req, res) => {
       cropType: String(cropType).trim(),
       lossPercentage: Number(lossPercentage) || 40,
       mlDiagnosis: String(mlDiagnosis || ""),
-      mlConfidence: mlConfidence !== null ? Number(mlConfidence) : null,
+      mlConfidence: mlConfidence !== null && mlConfidence !== undefined ? Number(mlConfidence) : null,
       dialect,
       farmerVerified: true,
       status: "Draft Prepared (Internal KV-UP Tracking Only)",
@@ -318,19 +432,129 @@ router.post("/claims", async (req, res) => {
 /**
  * GET /api/kisanvaani/claims/:trackingId
  */
-router.get("/claims/:trackingId", async (req, res) => {
+router.get("/claims/:trackingId", requireAuth, async (req, res) => {
   try {
     const { trackingId } = req.params;
+    let claim = null;
+
     if (mongoose.connection.readyState === 1) {
-      const doc = await Claim.findOne({ trackingId }).lean();
-      if (doc) return res.json({ ok: true, claim: doc });
+      claim = await Claim.findOne({ trackingId }).lean();
+    } else if (memoryClaims.has(trackingId)) {
+      claim = memoryClaims.get(trackingId);
     }
-    if (memoryClaims.has(trackingId)) {
-      return res.json({ ok: true, claim: memoryClaims.get(trackingId) });
+
+    if (!claim) {
+      return res.status(404).json({ ok: false, error: "Draft claim tracking ID not found." });
     }
-    return res.status(404).json({ ok: false, error: "Draft claim tracking ID not found." });
+
+    if (String(claim.userId) !== String(req.auth.sub)) {
+      return res.status(403).json({ ok: false, error: "Forbidden: you do not have access to this claim." });
+    }
+
+    return res.json({ ok: true, claim });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/kisanvaani/tts
+ * Converts Devanagari/Indic text to natural Indian speech via Sarvam Bulbul TTS.
+ */
+router.post("/tts", voiceLimiter, async (req, res) => {
+  try {
+    if (!process.env.SARVAM_API_KEY) {
+      return res.status(503).json({ ok: false, error: "SARVAM_API_KEY is not configured." });
+    }
+    const text = String(req.body?.text || "").trim();
+    if (!text) {
+      return res.status(400).json({ ok: false, error: "text is required." });
+    }
+    const languageCode = String(req.body?.languageCode || "hi-IN");
+
+    const resp = await fetch("https://api.sarvam.ai/text-to-speech", {
+      method: "POST",
+      headers: {
+        "api-subscription-key": process.env.SARVAM_API_KEY,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        text: text.slice(0, 1500),
+        language_code: languageCode,
+        model: process.env.SARVAM_TTS_MODEL || "bulbul:v3",
+        speaker: process.env.SARVAM_TTS_SPEAKER || "priya",
+      }),
+    });
+
+    const data = await resp.json();
+    if (!resp.ok || !Array.isArray(data?.audios) || !data.audios[0]) {
+      return res.status(resp.status || 502).json({
+        ok: false,
+        error: data?.error?.message || data?.message || "Sarvam TTS failed.",
+      });
+    }
+
+    return res.json({
+      ok: true,
+      audioBase64: data.audios[0],
+      mimeType: "audio/wav",
+    });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/kisanvaani/asr
+ * Transcribes uploaded farmer audio via Sarvam Speech-to-Text.
+ */
+router.post("/asr", voiceLimiter, audioUpload.single("file"), async (req, res) => {
+  try {
+    if (!process.env.SARVAM_API_KEY) {
+      return res.status(503).json({ ok: false, error: "SARVAM_API_KEY is not configured." });
+    }
+    if (!req.file?.buffer) {
+      return res.status(400).json({ ok: false, error: "Audio file is required." });
+    }
+
+    const rawMime = req.file.mimetype || "";
+    const inferredMime =
+      !rawMime || rawMime === "application/octet-stream"
+        ? (req.file.originalname || "").endsWith(".wav")
+          ? "audio/wav"
+          : "audio/webm"
+        : rawMime.split(";")[0];
+
+    const formData = new FormData();
+    const blob = new Blob([req.file.buffer], { type: inferredMime });
+    formData.append("file", blob, req.file.originalname || "voice.webm");
+    formData.append("model", process.env.SARVAM_ASR_MODEL || "saaras:v4");
+    formData.append("language_code", String(req.body?.languageCode || "hi-IN"));
+    formData.append("mode", "transcribe");
+
+    const resp = await fetch("https://api.sarvam.ai/speech-to-text", {
+      method: "POST",
+      headers: {
+        "api-subscription-key": process.env.SARVAM_API_KEY,
+      },
+      body: formData,
+    });
+
+    const data = await resp.json();
+    if (!resp.ok) {
+      return res.status(resp.status || 502).json({
+        ok: false,
+        error: data?.error?.message || data?.message || "Sarvam ASR failed.",
+      });
+    }
+
+    return res.json({
+      ok: true,
+      transcript: data.transcript || "",
+      languageCode: data.language_code || "hi-IN",
+    });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
   }
 });
 

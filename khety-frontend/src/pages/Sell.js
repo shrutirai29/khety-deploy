@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { apiFetch } from "../lib/api";
 import useEnterNavigation from "../lib/useEnterNavigation";
 
@@ -38,15 +39,19 @@ function Sell() {
   const isFinalConfirmed = (request) =>
     request?.status === "confirmed" && request?.farmerConfirmed && request?.ownerConfirmed;
 
+  const routeLocation = useLocation();
   const user = JSON.parse(sessionStorage.getItem("user"));
-  const [form, setForm] = useState({
-    name: "",
-    price: "",
-    location: "",
-    quantity: "",
-    unit: "quintal",
-    availability: "Immediate",
-    notes: ""
+  const [form, setForm] = useState(() => {
+    const prefill = routeLocation.state?.prefillCrop;
+    return {
+      name: prefill?.name || "",
+      price: "",
+      location: prefill?.location || "",
+      quantity: prefill?.quantity || "",
+      unit: prefill?.unit || "quintal",
+      availability: "Immediate",
+      notes: ""
+    };
   });
   const [statusMessage, setStatusMessage] = useState("");
   const [myCrops, setMyCrops] = useState([]);

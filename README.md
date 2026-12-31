@@ -248,6 +248,25 @@ A separate, admin-managed product catalog (seeds, fertilizers, compost, pesticid
 
 </details>
 
+<details>
+<summary><b>🗣️ 7. KisanVaani — Dialect-First Voice & Workflow Assistant</b></summary>
+<br/>
+
+**Working:**
+- Multi-turn voice/text agent (`POST /api/kisanvaani/agent`) with deterministic Indic slot extraction (`cropType`, `district`, `khasraNumber`, `areaLabel`, `quantityQuintal`) and optional Gemini orchestration (`GEMINI_API_KEY` + `GEMINI_MODEL`).
+- Live 15-class CNN leaf scan (`POST ${ML_API_BASE_URL}/predict`) covering Pepper Bell (2), Potato (3), and Tomato (10) with `>=65%` confidence and `>=20%` top-two margin safety gate, plus uncertain/unrecognized handling.
+- Expert escalation logging persisted to MongoDB (`POST /api/kisanvaani/escalate`).
+- Transport-adjusted UP mandi comparison (`GET /api/kisanvaani/mandi`) using clearly labelled simulated reference rates for Wheat, Tomato, Potato, and Paddy.
+- Authenticated PMFBY draft claim persistence (`POST /api/kisanvaani/claims`, `GET /api/kisanvaani/claims/:trackingId`) with owner-only access, collision-safe `KV-UP-2026-*` tracking IDs, jsPDF draft export, and WhatsApp share link.
+
+**Proposed:**
+- Native regional dialect ASR/TTS (Bhashini / Sarvam / Whisper-Indic) for Bhojpuri, Awadhi, Bundeli, and Braj.
+- Live Agmarknet / e-NAM mandi price feeds replacing the simulated reference dataset.
+- Expanded CNN disease detection for Wheat and Paddy crops.
+- Direct authorized PMFBY / AgriStack government portal submission (currently draft PDF preparation only).
+
+</details>
+
 <img src="https://capsule-render.vercel.app/api?type=transparent&height=2&color=74c69d" width="100%"/>
 
 ## 🗄️ Database Schema

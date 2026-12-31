@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { API_BASE_URL, ML_API_BASE_URL, apiFetch } from "../lib/api";
 import ScanOverlay from "../components/anim/ScanOverlay";
@@ -179,6 +180,7 @@ const getDiseaseInfo = (prediction, recognized = true) => {
 };
 
 function Detect() {
+  const navigate = useNavigate();
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [result, setResult] = useState(null);
@@ -546,6 +548,26 @@ function Detect() {
                         Validation: {result.leaf_validation.signals.join(", ")}
                       </p>
                     )}
+
+                    <div className="mt-5 flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate("/kisanvaani?tab=boliye", {
+                            state: {
+                              fromDetect: true,
+                              diagnosis: result.prediction,
+                              confidence: result.confidence,
+                              recognized: result.recognized,
+                              message: result.message
+                            }
+                          })
+                        }
+                        className="khety-shine khety-keep-dark-text rounded-2xl bg-[#7fcea1] px-5 py-2.5 text-xs font-extrabold text-[#102217] transition hover:bg-[#96dcb2]"
+                      >
+                        Ask KisanVaani about this result →
+                      </button>
+                    </div>
                   </div>
 
                   {/* top matches */}

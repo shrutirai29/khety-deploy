@@ -927,10 +927,16 @@ function VoiceNavigator() {
 
     recognition.onend = () => {
       setIsListening(false);
+      if (window.__khetyActiveMic === "navigator") {
+        window.__khetyActiveMic = null;
+      }
     };
 
     recognition.onerror = (event) => {
       setIsListening(false);
+      if (window.__khetyActiveMic === "navigator") {
+        window.__khetyActiveMic = null;
+      }
       setStatus(`Voice recognition error: ${event.error}`);
     };
 
@@ -945,6 +951,20 @@ function VoiceNavigator() {
       recognition.stop();
     };
   }, [handleVoiceCommand, selectedLanguage, setStatus]);
+
+  useEffect(() => {
+    const onMicClaim = (event) => {
+      if (event.detail?.owner !== "navigator" && recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {}
+        setIsListening(false);
+      }
+    };
+
+    window.addEventListener("khety:mic-claim", onMicClaim);
+    return () => window.removeEventListener("khety:mic-claim", onMicClaim);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) {
@@ -970,9 +990,14 @@ function VoiceNavigator() {
     if (isListening) {
       recognitionRef.current.stop();
       setIsListening(false);
+      if (window.__khetyActiveMic === "navigator") {
+        window.__khetyActiveMic = null;
+      }
       return;
     }
 
+    window.dispatchEvent(new CustomEvent("khety:mic-claim", { detail: { owner: "navigator" } }));
+    window.__khetyActiveMic = "navigator";
     recognitionRef.current.start();
   };
 

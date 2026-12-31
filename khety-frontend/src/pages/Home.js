@@ -260,6 +260,13 @@ function Features() {
       to: "/detect"
     },
     {
+      icon: "🗣️",
+      title: "KisanVaani Voice Assistant",
+      text: "Speak in regional dialects to check crop health, compare simulated mandi rates, or prepare insurance drafts.",
+      cta: "Open KisanVaani",
+      to: "/kisanvaani"
+    },
+    {
       icon: "🌾",
       title: "Farmer Listings",
       text: "Publish crops for sale with price, quantity, and location — and manage buyer conversations in one workspace.",
@@ -445,12 +452,6 @@ function Home() {
               transition={{ delay: 1.0, duration: 0.8 }}
               className="mt-9 flex flex-wrap items-center gap-4"
             >
-              <MagneticButton
-                onClick={() => navigate("/kisanvaani")}
-                className="khety-shine rounded-full border border-[#F59E0B] bg-[#D97706] px-7 py-3.5 text-sm font-extrabold text-white shadow-[0_16px_44px_rgba(217,119,6,0.35)] transition hover:bg-[#B45309]"
-              >
-                🎙️ Try KisanVaani AI
-              </MagneticButton>
               <MagneticButton
                 onClick={() => navigate("/signup")}
                 className="khety-shine khety-keep-dark-text rounded-full bg-[#7fcea1] px-7 py-3.5 text-sm font-extrabold text-[#102217] shadow-[0_16px_44px_rgba(127,206,161,0.35)] transition hover:bg-[#96dcb2]"

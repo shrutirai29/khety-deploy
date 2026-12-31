@@ -15,6 +15,7 @@ khety-backend/khety-ml/plant_disease_model.h5
 
 khety-frontend/node_modules/
 khety-frontend/build/
+logs/
 
 .DS_Store
 npm-debug.log*
